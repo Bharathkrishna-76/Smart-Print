@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="paper">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' https://script.google.com https://script.googleusercontent.com; img-src 'self' data:;" />
+  <title>PrintDesk — Smart QR Print Portal</title>
+  <style>
+    :root, [data-theme="paper"] {
+      --bg:#F8F6F1; --card:#FFFFFF; --surface2:#EEEAE0; --ink:#14171F; --muted:#5A6270;
+      --hero:#0C1D37; --hero-ink:#FFFFFF; --accent:#1D63DC; --accent-soft:#DCE8FF;
+      --coral:#E04F2F; --green:#0D8A5E; --border:#DDD6C9; --shadow:0 6px 20px rgba(12,29,55,.06);
+    }
+    [data-theme="dark"] {
+      --bg:#0E1117; --card:#171C26; --surface2:#212836; --ink:#F1F3F7; --muted:#9BA5B8;
+      --hero:#131B2E; --hero-ink:#FFFFFF; --accent:#74A8FF; --accent-soft:#153166;
+      --coral:#FF866B; --green:#4ADEA7; --border:#2D3748; --shadow:0 8px 24px rgba(0,0,0,.35);
+    }
+    [data-theme="contrast"] {
+      --bg:#FFFFFF; --card:#FFFFFF; --surface2:#F2F2F2; --ink:#000000; --muted:#222222;
+      --hero:#000000; --hero-ink:#FFFFFF; --accent:#0037B3; --accent-soft:#E0EBFF;
+      --coral:#C42500; --green:#006644; --border:#000000; --shadow:none;
+    }
+    * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--ink); padding:16px; transition:background .2s,color .2s; }
+    .wrap { max-width:720px; margin:0 auto; }
+    .topbar { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+    .seg-control { display:inline-flex; background:var(--surface2); border:1px solid var(--border); border-radius:999px; padding:3px; gap:2px; }
+    .seg-btn { border:none; background:transparent; color:var(--muted); padding:7px 13px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer; transition:.18s; }
+    .seg-btn.active { background:var(--card); color:var(--ink); box-shadow:0 1px 4px rgba(0,0,0,.14); }
+    .hero { background:var(--hero); color:var(--hero-ink); padding:22px; border-radius:20px; margin-bottom:14px; }
+    .hero h1 { margin:0 0 6px; font-size:23px; letter-spacing:-.3px; }
+    .hero p { margin:0; opacity:.85; font-size:13px; }
+    .seg-tabs { display:grid; grid-template-columns:repeat(3,1fr); background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:4px; gap:4px; margin-bottom:14px; }
+    .seg-tab { border:none; background:transparent; color:var(--muted); padding:10px 8px; border-radius:10px; font-weight:700; font-size:13px; cursor:pointer; }
+    .seg-tab.active { background:var(--accent); color:#fff; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:18px; padding:18px; margin-bottom:14px; box-shadow:var(--shadow); }
+    label { display:block; font-size:11px; font-weight:800; color:var(--muted); margin:11px 0 5px; text-transform:uppercase; letter-spacing:.4px; }
+    input, select { width:100%; padding:11px 12px; border:1px solid var(--border); border-radius:11px; font-size:15px; background:var(--bg); color:var(--ink); }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .price-box { background:var(--accent-soft); border:1px solid var(--border); border-radius:14px; padding:14px; margin-top:14px; display:flex; justify-content:space-between; align-items:center; }
+    .price-val { font-size:28px; font-weight:800; color:var(--accent); }
+    .btn { width:100%; padding:14px; border:none; border-radius:12px; background:var(--accent); color:#fff; font-size:15px; font-weight:700; cursor:pointer; margin-top:14px; }
+    .btn-green { background:var(--green); }
+    .badge { display:inline-block; padding:4px 9px; border-radius:99px; font-size:11px; font-weight:700; background:var(--surface2); color:var(--ink); }
+    .job-row { border:1px solid var(--border); border-radius:13px; padding:12px; margin-bottom:10px; background:var(--bg); }
+    .hidden { display:none; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span class="badge">PrintDesk · Zero-Edit QR Portal</span>
+    <div class="seg-control" role="radiogroup" aria-label="Theme Switcher">
+      <button class="seg-btn active" onclick="setTheme('paper', this)">Paper</button>
+      <button class="seg-btn" onclick="setTheme('dark', this)">Studio Dark</button>
+      <button class="seg-btn" onclick="setTheme('contrast', this)">Xerox Hi-Con</button>
+    </div>
+  </div>
+
+  <div class="hero">
+    <h1 id="shopTitle">PrintDesk Studio</h1>
+    <p>Scan &amp; Upload PDF/Documents · Private Google Drive Vault · Auto-deletes after 24h</p>
+  </div>
+
+  <div class="seg-tabs">
+    <button class="seg-tab active" onclick="switchTab('customer', this)">Upload &amp; Quote</button>
+    <button class="seg-tab" onclick="switchTab('owner', this)">Owner PC Desk</button>
+    <button class="seg-tab" onclick="switchTab('rates', this)">Rates &amp; Privacy</button>
+  </div>
+
+  <div id="customerTab" class="card">
+    <label>Document (PDF, DOCX, JPG, PNG · Max 25 MB)</label>
+    <input type="file" id="fileInput" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg" />
+    <div class="grid">
+      <div><label>Your Name</label><input id="custName" placeholder="e.g. Rahul" maxlength="80" /></div>
+      <div><label>Phone (Optional)</label><input id="custPhone" placeholder="Mobile" maxlength="30" /></div>
+    </div>
+    <div class="grid">
+      <div><label>Color Mode</label><select id="colorMode" onchange="updatePrice()"><option value="BW">Black &amp; White</option><option value="COLOR">Full Color</option></select></div>
+      <div><label>Paper Size</label><select id="paperSize" onchange="updatePrice()"><option value="A4">A4</option><option value="A3">A3</option><option value="LEGAL">Legal</option><option value="LETTER">Letter</option></select></div>
+    </div>
+    <div class="grid">
+      <div><label>Sides</label><select id="sideMode" onchange="updatePrice()"><option value="SINGLE">Single-Sided</option><option value="DOUBLE">Both Sides (Duplex)</option></select></div>
+      <div><label>Orientation</label><select id="orientation"><option value="PORTRAIT">Portrait</option><option value="LANDSCAPE">Landscape</option></select></div>
+    </div>
+    <div class="grid">
+      <div><label>Pages</label><input id="pages" type="number" min="1" max="5000" value="1" oninput="updatePrice()" /></div>
+      <div><label>Copies</label><input id="copies" type="number" min="1" max="500" value="1" oninput="updatePrice()" /></div>
+    </div>
+    <div class="grid" style="margin-top:8px;">
+      <label><input type="checkbox" id="binding" onchange="updatePrice()" style="width:auto;" /> Spiral Binding</label>
+      <label><input type="checkbox" id="lamination" onchange="updatePrice()" style="width:auto;" /> Lamination</label>
+    </div>
+    <label>Notes / Page Range</label>
+    <input id="notes" placeholder="e.g. Pages 1-10, staple top-left" maxlength="500" />
+    <div class="price-box">
+      <div><strong>Estimated Total</strong><div style="font-size:12px;color:var(--muted);">Pay at counter · Auto-deletes in 24h</div></div>
+      <div class="price-val" id="priceDisplay">₹0</div>
+    </div>
+    <button class="btn" id="submitBtn" onclick="submitJob()">Upload Securely to Counter</button>
+    <div id="statusMsg" style="margin-top:12px;font-weight:700;"></div>
+  </div>
+
+  <div id="ownerTab" class="card hidden">
+    <label>Owner Bridge Secret Key (Stored in session only)</label>
+    <div style="display:flex;gap:8px;margin-bottom:12px;">
+      <input id="ownerSecret" type="password" placeholder="Paste your PrintDesk Bridge Secret" />
+      <button onclick="loadOwnerJobs()" class="btn" style="width:auto;margin:0;padding:10px 16px;">Unlock &amp; Load</button>
+    </div>
+    <div id="ownerJobsList" style="color:var(--muted);">Enter your owner bridge secret and click Unlock &amp; Load. PC printers auto-populate from your PC bridge.</div>
+  </div>
+
+  <div id="ratesTab" class="card hidden">
+    <h3 style="margin-top:0;">Transparent Shop Rate Card</h3>
+    <p id="ratesSummary"></p>
+    <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
+    <h3 style="margin-top:0;">Privacy &amp; 24-Hour Auto-Delete Guarantee</h3>
+    <p style="color:var(--muted);font-size:14px;">Files are uploaded over HTTPS into the shop owner's private Google Drive vault and automatically deleted after 24 hours.</p>
+  </div>
+</div>
+
+<script>
+const URL_PARAMS = new URLSearchParams(window.location.search);
+const SCRIPT_URL = URL_PARAMS.get('api') || localStorage.getItem('printdesk_api') || "";
+if (URL_PARAMS.get('api')) localStorage.setItem('printdesk_api', URL_PARAMS.get('api'));
+const CURRENCY = URL_PARAMS.get('curr') || "₹";
+if (URL_PARAMS.get('shop')) document.getElementById('shopTitle').textContent = URL_PARAMS.get('shop');
+const RATES = {
+  bwSingle: parseFloat(URL_PARAMS.get('bws') || '2'),
+  bwDuplex: parseFloat(URL_PARAMS.get('bwd') || '3'),
+  colorSingle: parseFloat(URL_PARAMS.get('cs') || '10'),
+  colorDuplex: parseFloat(URL_PARAMS.get('cd') || '18'),
+  a3Mult: parseFloat(URL_PARAMS.get('a3') || '2'),
+  binding: parseFloat(URL_PARAMS.get('bind') || '30'),
+  lamination: parseFloat(URL_PARAMS.get('lam') || '25')
+};
+let PRINTERS = [];
+
+document.getElementById('ratesSummary').innerHTML =
+  'B&amp;W: <strong>' + CURRENCY + RATES.bwSingle + '</strong> (1-Side) · <strong>' + CURRENCY + RATES.bwDuplex + '</strong> (2-Side)<br/>' +
+  'Color: <strong>' + CURRENCY + RATES.colorSingle + '</strong> (1-Side) · <strong>' + CURRENCY + RATES.colorDuplex + '</strong> (2-Side)<br/>' +
+  'A3 Multiplier: <strong>' + RATES.a3Mult + 'x</strong> · Binding: <strong>' + CURRENCY + RATES.binding + '</strong> · Lamination: <strong>' + CURRENCY + RATES.lamination + '</strong>';
+
+function setTheme(mode, btn) {
+  document.documentElement.setAttribute('data-theme', mode);
+  localStorage.setItem('printdesk_theme', mode);
+  document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+(function initTheme() {
+  const saved = localStorage.getItem('printdesk_theme');
+  if (saved) {
+    document.documentElement.setAttribute('data-theme', saved);
+    document.querySelectorAll('.seg-btn').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('onclick').includes("'" + saved + "'"));
+    });
+  }
+})();
+
+function switchTab(name, btn) {
+  document.querySelectorAll('.seg-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  ['customer','owner','rates'].forEach(id => {
+    document.getElementById(id + 'Tab').classList.toggle('hidden', id !== name);
+  });
+}
+
+function calcTotal() {
+  const pages = Math.max(1, parseInt(document.getElementById('pages').value || '1', 10));
+  const copies = Math.max(1, parseInt(document.getElementById('copies').value || '1', 10));
+  const color = document.getElementById('colorMode').value === 'COLOR';
+  const duplex = document.getElementById('sideMode').value === 'DOUBLE';
+  const sizeMult = document.getElementById('paperSize').value === 'A3' ? RATES.a3Mult : 1;
+  let perCopy = 0;
+  if (duplex && pages > 1) {
+    perCopy = (Math.floor(pages / 2) * (color ? RATES.colorDuplex : RATES.bwDuplex) + (pages % 2) * (color ? RATES.colorSingle : RATES.bwSingle)) * sizeMult;
+  } else {
+    perCopy = pages * (color ? RATES.colorSingle : RATES.bwSingle) * sizeMult;
+  }
+  const extra = (document.getElementById('binding').checked ? RATES.binding : 0) + (document.getElementById('lamination').checked ? RATES.lamination : 0);
+  return Math.round((perCopy + extra) * copies * 100) / 100;
+}
+function updatePrice() { document.getElementById('priceDisplay').textContent = CURRENCY + calcTotal(); }
+updatePrice();
+
+async function submitJob() {
+  if (!SCRIPT_URL || !SCRIPT_URL.startsWith('https://')) {
+    alert('Portal not linked yet: scan the QR generated from PrintDesk after pasting your Apps Script URL.');
+    return;
+  }
+  const fileEl = document.getElementById('fileInput');
+  if (!fileEl.files.length) { alert('Please select a document first.'); return; }
+  const file = fileEl.files[0];
+  if (file.size > 25 * 1024 * 1024) { alert('File exceeds 25 MB limit.'); return; }
+  const btn = document.getElementById('submitBtn');
+  btn.disabled = true; btn.textContent = 'Uploading to Shop Counter...';
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      const res = await fetch(SCRIPT_URL, {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'uploadJob',
+          customerName: document.getElementById('custName').value || 'Walk-in Customer',
+          customerPhone: document.getElementById('custPhone').value || '',
+          fileName: file.name, fileMimeType: file.type || 'application/pdf',
+          base64Data: reader.result.split(',')[1],
+          pageCount: parseInt(document.getElementById('pages').value || '1', 10),
+          copies: parseInt(document.getElementById('copies').value || '1', 10),
+          colorMode: document.getElementById('colorMode').value,
+          paperSize: document.getElementById('paperSize').value,
+          sideMode: document.getElementById('sideMode').value,
+          orientation: document.getElementById('orientation').value,
+          bindingNeeded: document.getElementById('binding').checked,
+          laminationNeeded: document.getElementById('lamination').checked,
+          notes: document.getElementById('notes').value || '',
+          estimatedPrice: calcTotal()
+        })
+      });
+      const out = await res.json();
+      if (!out.ok) throw new Error(out.error || 'Upload rejected');
+      document.getElementById('statusMsg').innerHTML = 'Sent! Pickup Token: <span style="color:var(--green);">' + out.ticketCode + '</span> · Auto-deletes in 24h.';
+    } catch (err) {
+      document.getElementById('statusMsg').textContent = 'Upload failed: ' + err.message;
+    } finally {
+      btn.disabled = false; btn.textContent = 'Upload Securely to Counter';
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+async function loadOwnerJobs() {
+  const secret = document.getElementById('ownerSecret').value.trim();
+  const list = document.getElementById('ownerJobsList');
+  list.textContent = 'Loading secured queue & auto-discovered PC printers...';
+  try {
+    const res = await fetch(SCRIPT_URL + '?action=listJobs&secret=' + encodeURIComponent(secret));
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Unauthorized');
+    if (Array.isArray(data.printers) && data.printers.length) {
+      PRINTERS = data.printers.map(p => p.systemQueueName);
+    }
+    if (!data.jobs || !data.jobs.length) { list.textContent = 'Queue is clear. (' + PRINTERS.length + ' PC printers online)'; return; }
+    const availPrinters = PRINTERS.length ? PRINTERS : ['Default_PC_Printer'];
+    list.innerHTML = data.jobs.map(j => {
+      const opts = availPrinters.map(p => '<option value="' + p + '">' + p + '</option>').join('');
+      return '<div class="job-row">' +
+        '<div><strong>' + j.ticketCode + ' · ' + j.fileName + '</strong> <span class="badge">' + j.status + '</span></div>' +
+        '<div style="font-size:13px;color:var(--muted);margin:4px 0;">' + j.customerName + ' · ' + j.colorMode + ' · ' + j.paperSize + ' · ' + j.sideMode + ' · ' + j.copies + 'x · ' + CURRENCY + j.estimatedPrice + '</div>' +
+        '<div style="display:flex;gap:8px;margin-top:8px;">' +
+          '<select id="pr_' + j.jobId + '" style="flex:1;">' + opts + '</select>' +
+          '<button class="btn btn-green" style="width:auto;margin:0;padding:8px 14px;" onclick="approveJob(\'' + j.jobId + '\',\'' + j.driveFileId + '\')">Approve &amp; Print</button>' +
+        '</div></div>';
+    }).join('');
+  } catch (err) {
+    list.textContent = 'Access denied or error: ' + err.message;
+  }
+}
+
+async function approveJob(jobId, driveFileId) {
+  const secret = document.getElementById('ownerSecret').value.trim();
+  const printer = document.getElementById('pr_' + jobId).value;
+  await fetch(SCRIPT_URL, {
+    method: 'POST',
+    body: JSON.stringify({ action: 'approveJob', secret, jobId, driveFileId, status: 'APPROVED', assignedPrinterName: printer })
+  });
+  alert('Approved for ' + printer + '! PC Bridge will print automatically.');
+  loadOwnerJobs();
+}
+</script>
+</body>
+</html>

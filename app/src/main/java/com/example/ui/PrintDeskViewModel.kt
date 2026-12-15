@@ -107,6 +107,28 @@ class PrintDeskViewModel(
     val updateState: StateFlow<AppUpdateUiState> = _updateState.asStateFlow()
 
     private var autoPurgeTriggered = false
+    private var autoConfigTriggered = false
+
+    fun ensureAutoConfigured(config: ShopConfig) {
+        if (autoConfigTriggered) return
+        if (config.bridgeSecret.isNotBlank() && config.createdAt != null) {
+            autoConfigTriggered = true
+            return
+        }
+        autoConfigTriggered = true
+        viewModelScope.launch {
+            val generatedSecret = config.bridgeSecret.ifBlank {
+                "pd_${java.util.UUID.randomUUID().toString().replace("-", "").take(16)}"
+            }
+            repository.saveShopConfig(
+                config.copy(
+                    userId = currentUserId,
+                    bridgeSecret = generatedSecret,
+                    autoDeleteHours = if (config.autoDeleteHours in 1L..168L) config.autoDeleteHours else 24L
+                )
+            )
+        }
+    }
 
     fun clearStatusBanner() {
         _statusBanner.value = null
@@ -167,33 +189,45 @@ class PrintDeskViewModel(
     fun syncFromDrivePortal() {
         val config = currentConfigOrDefault()
         if (!config.appsScriptUrl.startsWith("https://")) {
-            _statusBanner.value = "Configure your free Google Apps Script URL in Free Setup first."
+            _statusBanner.value = "Paste your Google Apps Script URL in Free Kit first."
             return
         }
         viewModelScope.launch {
             _isBusy.value = true
-            val existingIds = currentJobsOrEmpty().map { it.id }.toSet()
+            val existingJobIds = currentJobsOrEmpty().map { it.id }.toSet()
+            val existingPrinterQueues = currentPrintersOrEmpty().map { it.systemQueueName.lowercase() }.toSet()
             val result = bridgeClient.fetchPortalJobs(
                 appsScriptUrl = config.appsScriptUrl,
                 userId = currentUserId,
                 bridgeSecret = config.bridgeSecret
             )
             result.onSuccess { sync ->
-                var imported = 0
+                var importedJobs = 0
                 for (job in sync.fetchedJobs) {
                     val safeId = job.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
-                    if (safeId !in existingIds && !job.isExpiredNow()) {
+                    if (safeId !in existingJobIds && !job.isExpiredNow()) {
                         repository.createPrintJob(
                             job = job,
                             autoDeleteHours = config.autoDeleteHours,
                             customDocId = safeId
-                        ).onSuccess { imported++ }
+                        ).onSuccess { importedJobs++ }
                     }
                 }
-                _statusBanner.value = if (imported > 0) {
-                    "Synced $imported new QR portal job(s) from Google Drive."
-                } else {
-                    "Queue is up to date (${sync.purgedDriveCount} expired Drive file(s) auto-deleted)."
+                var importedPrinters = 0
+                for (printer in sync.discoveredPrinters) {
+                    if (printer.systemQueueName.lowercase() !in existingPrinterQueues) {
+                        repository.addPrinter(printer).onSuccess { importedPrinters++ }
+                    }
+                }
+                _statusBanner.value = when {
+                    importedJobs > 0 && importedPrinters > 0 ->
+                        "Synced $importedJobs job(s) and auto-configured $importedPrinters PC printer(s)!"
+                    importedPrinters > 0 ->
+                        "Auto-configured $importedPrinters PC printer(s) from your computer!"
+                    importedJobs > 0 ->
+                        "Synced $importedJobs new QR portal job(s) from Google Drive."
+                    else ->
+                        "Synced! Queue & PC printers up to date (${sync.purgedDriveCount} expired file(s) auto-deleted)."
                 }
             }.onFailure { err ->
                 _statusBanner.value = err.localizedMessage ?: "Drive portal sync failed"

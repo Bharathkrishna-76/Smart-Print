@@ -48,8 +48,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.PricingCalculator
 import com.example.data.model.ShopConfig
+import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.OnEmeraldContainer
 import com.example.ui.theme.PressNavy
 import com.example.util.QrAndPrintUtils
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+private fun encodeQueryParam(value: String): String =
+    URLEncoder.encode(value, StandardCharsets.UTF_8.name())
 
 @Composable
 fun QrPosterScreen(
@@ -59,7 +66,7 @@ fun QrPosterScreen(
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val effectivePortalUrl = remember(config.githubPortalUrl, config.githubRepo) {
+    val basePortalUrl = remember(config.githubPortalUrl, config.githubRepo) {
         when {
             config.githubPortalUrl.startsWith("https://") -> config.githubPortalUrl.trim()
             config.githubRepo.contains("/") -> {
@@ -69,9 +76,30 @@ fun QrPosterScreen(
             else -> "https://YOUR_GITHUB_USERNAME.github.io/printdesk/"
         }
     }
+    val hasAutoConfigBackend = config.appsScriptUrl.startsWith("https://")
+    val autoConfigQrUrl = remember(basePortalUrl, config) {
+        if (!config.appsScriptUrl.startsWith("https://")) {
+            basePortalUrl
+        } else {
+            val separator = if (basePortalUrl.contains("?")) "&" else "?"
+            val query = listOf(
+                "api=${encodeQueryParam(config.appsScriptUrl.trim())}",
+                "shop=${encodeQueryParam(config.shopName)}",
+                "curr=${encodeQueryParam(config.currencySymbol)}",
+                "bws=${config.bwSingleRate}",
+                "bwd=${config.bwDuplexRate}",
+                "cs=${config.colorSingleRate}",
+                "cd=${config.colorDuplexRate}",
+                "a3=${config.a3Multiplier}",
+                "bind=${config.bindingFee}",
+                "lam=${config.laminationFee}"
+            ).joinToString("&")
+            "$basePortalUrl$separator$query"
+        }
+    }
     val isUrlConfigured = config.githubPortalUrl.startsWith("https://") || config.githubRepo.contains("/")
-    val qrBitmap = remember(effectivePortalUrl) {
-        QrAndPrintUtils.generateQrBitmap(effectivePortalUrl, 680)
+    val qrBitmap = remember(autoConfigQrUrl) {
+        QrAndPrintUtils.generateQrBitmap(autoConfigQrUrl, 680)
     }
 
     LazyColumn(
@@ -167,7 +195,7 @@ fun QrPosterScreen(
                             if (qrBitmap != null) {
                                 Image(
                                     bitmap = qrBitmap.asImageBitmap(),
-                                    contentDescription = "Scannable shop QR code for $effectivePortalUrl",
+                                    contentDescription = "Scannable shop QR code for $basePortalUrl",
                                     modifier = Modifier
                                         .size(230.dp)
                                         .clip(RoundedCornerShape(8.dp))
@@ -184,12 +212,26 @@ fun QrPosterScreen(
 
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = effectivePortalUrl,
+                        text = basePortalUrl,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
+                    if (hasAutoConfigBackend) {
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            color = EmeraldContainer,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = "Zero-Edit Auto-Config Embedded in QR",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = OnEmeraldContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
 
                     Spacer(Modifier.height(14.dp))
 
@@ -230,7 +272,7 @@ fun QrPosterScreen(
         // Poster Actions
         item {
             Button(
-                onClick = { QrAndPrintUtils.printQrPoster(context, config, effectivePortalUrl) },
+                onClick = { QrAndPrintUtils.printQrPoster(context, config, autoConfigQrUrl) },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -251,8 +293,14 @@ fun QrPosterScreen(
                 OutlinedButton(
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("PrintDesk Portal URL", effectivePortalUrl))
-                        onShowMessage("Portal URL copied to clipboard.")
+                        cm.setPrimaryClip(ClipData.newPlainText("PrintDesk Portal URL", autoConfigQrUrl))
+                        onShowMessage(
+                            if (hasAutoConfigBackend) {
+                                "Auto-configured Portal URL copied to clipboard."
+                            } else {
+                                "Portal URL copied to clipboard."
+                            }
+                        )
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -268,7 +316,7 @@ fun QrPosterScreen(
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_SUBJECT, "${config.shopName} — Upload & Print")
-                            putExtra(Intent.EXTRA_TEXT, "Upload your PDF & check instant print price at ${config.shopName}: $effectivePortalUrl")
+                            putExtra(Intent.EXTRA_TEXT, "Upload your PDF & check instant print price at ${config.shopName}: $autoConfigQrUrl")
                         }
                         context.startActivity(Intent.createChooser(shareIntent, "Share Print Portal"))
                     },

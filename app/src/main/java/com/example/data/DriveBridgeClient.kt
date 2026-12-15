@@ -6,6 +6,8 @@ import com.example.data.model.JobStatus
 import com.example.data.model.OrientationMode
 import com.example.data.model.PaperSize
 import com.example.data.model.PrintJob
+import com.example.data.model.PrinterType
+import com.example.data.model.ShopPrinter
 import com.example.data.model.SideMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,12 +22,13 @@ import java.util.concurrent.TimeUnit
 
 data class BridgeSyncResult(
     val fetchedJobs: List<PrintJob>,
+    val discoveredPrinters: List<ShopPrinter> = emptyList(),
     val purgedDriveCount: Int = 0
 )
 
 /**
- * Real HTTP client for syncing incoming customer QR uploads, printer approvals,
- * and 24-hour Drive file cleanup with the shop owner's free Google Apps Script Web App.
+ * Real HTTP client for syncing incoming customer QR uploads, auto-discovered PC printers,
+ * printer approval commands, and 24-hour Drive file cleanup with Google Apps Script.
  */
 class DriveBridgeClient(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -45,7 +48,7 @@ class DriveBridgeClient(
         runCatching {
             val baseUrl = appsScriptUrl.trim()
             require(baseUrl.startsWith("https://")) {
-                "Enter a valid HTTPS Google Apps Script Web App URL in Free Setup first."
+                "Paste your Google Apps Script Web App URL in Free Kit first."
             }
             val separator = if (baseUrl.contains("?")) "&" else "?"
             val secretQuery = if (bridgeSecret.isNotBlank()) {
@@ -67,13 +70,15 @@ class DriveBridgeClient(
                 if (root.has("ok") && !root.optBoolean("ok", true)) {
                     error(root.optString("error", "Unauthorized Apps Script secret"))
                 }
+
+                // 1. Parse incoming customer QR jobs
                 val jobsArray = root.optJSONArray("jobs") ?: JSONArray()
-                val parsed = mutableListOf<PrintJob>()
+                val parsedJobs = mutableListOf<PrintJob>()
                 for (i in 0 until jobsArray.length()) {
                     val obj = jobsArray.optJSONObject(i) ?: continue
                     val driveId = obj.optString("driveFileId", "")
                     val jobId = obj.optString("jobId", driveId).ifBlank { "qr_$i" }
-                    parsed += PrintJob(
+                    parsedJobs += PrintJob(
                         id = jobId,
                         userId = userId,
                         ticketCode = obj.optString("ticketCode", "QR-${1000 + i}"),
@@ -102,8 +107,39 @@ class DriveBridgeClient(
                         expiresAtMillis = obj.optLong("expiresAtMillis", System.currentTimeMillis() + 86_400_000L)
                     )
                 }
+
+                // 2. Parse PC printers auto-discovered by printdesk_pc_bridge.py
+                val printersArray = root.optJSONArray("printers") ?: JSONArray()
+                val discoveredPrinters = mutableListOf<ShopPrinter>()
+                for (i in 0 until printersArray.length()) {
+                    val obj = printersArray.optJSONObject(i) ?: continue
+                    val queueName = obj.optString("systemQueueName", "").trim()
+                    if (queueName.isBlank()) continue
+                    val displayName = obj.optString("name", queueName).ifBlank { queueName }
+                    val sizesArr = obj.optJSONArray("supportedSizes")
+                    val sizes = mutableListOf<String>()
+                    if (sizesArr != null) {
+                        for (s in 0 until sizesArr.length()) {
+                            sizesArr.optString(s)?.takeIf { it.isNotBlank() }?.let { sizes += it }
+                        }
+                    }
+                    discoveredPrinters += ShopPrinter(
+                        userId = userId,
+                        name = displayName.take(80),
+                        systemQueueName = queueName.take(120),
+                        printerType = PrinterType.fromRaw(obj.optString("printerType", "XEROX_COPIER")).name,
+                        supportsColor = obj.optBoolean("supportsColor", false),
+                        supportsDuplex = obj.optBoolean("supportsDuplex", true),
+                        supportedSizes = sizes.ifEmpty { listOf("A4") },
+                        online = obj.optBoolean("online", true),
+                        defaultPrinter = obj.optBoolean("defaultPrinter", false),
+                        hostComputer = obj.optString("hostComputer", "Shop-PC").take(80)
+                    )
+                }
+
                 BridgeSyncResult(
-                    fetchedJobs = parsed,
+                    fetchedJobs = parsedJobs,
+                    discoveredPrinters = discoveredPrinters,
                     purgedDriveCount = root.optInt("purgedCount", 0)
                 )
             }

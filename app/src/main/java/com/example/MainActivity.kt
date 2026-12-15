@@ -158,6 +158,10 @@ private fun PrintDeskShell(
     var showNewJobSheet by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
+    LaunchedEffect(configState) {
+        (configState as? UiState.Success)?.data?.let(viewModel::ensureAutoConfigured)
+    }
+
     LaunchedEffect(statusBanner) {
         statusBanner?.let { message ->
             snackbarHostState.showSnackbar(message)
@@ -281,6 +285,7 @@ private fun PrintDeskShell(
                             isBusy = isBusy,
                             ownerEmail = ownerEmail,
                             onSaveConfig = { updated -> viewModel.saveShopConfig(updated) },
+                            onSyncNow = viewModel::syncFromDrivePortal,
                             onCheckUpdates = { repo -> viewModel.checkGitHubUpdates(repo) },
                             onDownloadUpdate = { info -> viewModel.downloadAndInstallGitHubUpdate(context, info) },
                             onInstallApk = { apk -> viewModel.triggerInstallDownloadedApk(context, apk) },

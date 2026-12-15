@@ -4,11 +4,12 @@ import com.example.data.model.ShopConfig
 import com.example.data.model.ShopPrinter
 
 /**
- * Generates a 100% free, security-hardened deployment kit using:
- * 1. GitHub Pages with Segmented Theme Switcher (Paper / Studio Dark / High-Contrast)
- * 2. Google Drive + Apps Script with Owner Secret auth & 24h auto-deletion
- * 3. Windows/macOS PC Print Bridge script
- * 4. GitHub Actions CI/CD workflow (Pages deploy + Security checks + Release APK builder)
+ * Generates a 100% free, auto-configured deployment kit using:
+ * 1. GitHub Pages with Segmented Theme Switcher & Zero-Edit URL Auto-Config
+ * 2. Google Drive + Apps Script with Owner Secret auth, PC Printer Auto-Discovery & 24h Auto-Delete
+ * 3. Windows/macOS Auto-Config PC Printer Bridge (auto-registers installed printers + prints approved jobs)
+ * 4. One-Click Windows Auto-Installer (.bat) that installs Python deps, enables Windows Startup & runs bridge
+ * 5. GitHub Actions CI/CD workflow (Pages deploy + Security scan + Release APK builder)
  */
 object FreeKitGenerator {
 
@@ -17,36 +18,36 @@ object FreeKitGenerator {
         val secret = config.bridgeSecret.ifBlank { "CHANGE_ME_OWNER_SECRET" }
         return """
 /**
- * PrintDesk Secured Free Cloud Backend — Google Drive + ${hours}h Auto-Deletion
+ * PrintDesk Auto-Configured Free Cloud Backend — Google Drive + ${hours}h Auto-Deletion
  * Hosted 100% free on script.google.com
  *
- * SECURITY:
- * - Customer uploads (action=uploadJob) do NOT require OWNER_SECRET, validate file size <= 25MB,
- *   and return only their pickup ticket code.
- * - Owner operations (listJobs, download, approveJob, updateStatus, purgeExpired) strictly
- *   require OWNER_SECRET so customers cannot view other people's documents.
- * - Run setupAutoDeleteTrigger() ONCE to activate hourly automatic ${hours}h deletion.
+ * ONE-TIME SETUP (2 minutes):
+ * 1. Open https://script.google.com -> New Project -> Paste this file as Code.gs
+ * 2. Run setupAutoDeleteTrigger() ONCE to activate hourly ${hours}-hour automatic cleanup.
+ * 3. Click Deploy -> New deployment -> Web App -> Execute as: Me, Access: Anyone -> Copy URL.
+ * 4. Paste that Web App URL into PrintDesk Android App (Free Kit tab) -> Save.
  */
 
 const FOLDER_NAME = 'PrintDesk_Queue';
 const RETENTION_HOURS = $hours;
 const OWNER_SECRET = '$secret';
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
-const PROP_KEY = 'PRINTDESK_JOBS_JSON';
+const JOBS_KEY = 'PRINTDESK_JOBS_JSON';
+const PRINTERS_KEY = 'PRINTDESK_PRINTERS_JSON';
 
 function getOrCreateFolder_() {
   const it = DriveApp.getFoldersByName(FOLDER_NAME);
   return it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);
 }
 
-function loadJobs_() {
-  const raw = PropertiesService.getScriptProperties().getProperty(PROP_KEY);
+function loadJson_(key) {
+  const raw = PropertiesService.getScriptProperties().getProperty(key);
   if (!raw) return [];
   try { return JSON.parse(raw); } catch (e) { return []; }
 }
 
-function saveJobs_(jobs) {
-  PropertiesService.getScriptProperties().setProperty(PROP_KEY, JSON.stringify(jobs));
+function saveJson_(key, value) {
+  PropertiesService.getScriptProperties().setProperty(key, JSON.stringify(value));
 }
 
 function isOwnerAuthorized_(providedSecret) {
@@ -79,13 +80,18 @@ function doGet(e) {
     });
   }
 
-  return jsonOut_({ ok: true, purgedCount: purgedCount, jobs: loadJobs_() });
+  return jsonOut_({
+    ok: true,
+    purgedCount: purgedCount,
+    jobs: loadJson_(JOBS_KEY),
+    printers: loadJson_(PRINTERS_KEY)
+  });
 }
 
 function doPost(e) {
   const data = JSON.parse(e.postData.contents || '{}');
   const action = data.action || 'uploadJob';
-  let jobs = loadJobs_();
+  let jobs = loadJson_(JOBS_KEY);
 
   if (action === 'uploadJob') {
     const decoded = Utilities.base64Decode(data.base64Data || '');
@@ -97,7 +103,6 @@ function doPost(e) {
     const cleanName = String(data.fileName || 'Document.pdf').replace(/[<>:"/\\|?*]/g, '_').substring(0, 120);
     const blob = Utilities.newBlob(decoded, mime, cleanName);
     const file = folder.createFile(blob);
-    // Keep private to owner's Google Drive account (PC bridge downloads via Apps Script owner context)
     file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
 
     const now = Date.now();
@@ -132,12 +137,17 @@ function doPost(e) {
       createdAtMillis: now
     };
     jobs.unshift(job);
-    saveJobs_(jobs);
+    saveJson_(JOBS_KEY, jobs);
     return jsonOut_({ ok: true, ticketCode: job.ticketCode, expiresAtMillis: job.expiresAtMillis });
   }
 
   if (!isOwnerAuthorized_(data.secret)) {
     return jsonOut_({ ok: false, error: 'Unauthorized: owner bridge secret required' });
+  }
+
+  if (action === 'syncPrinters' && Array.isArray(data.printers)) {
+    saveJson_(PRINTERS_KEY, data.printers.slice(0, 25));
+    return jsonOut_({ ok: true, count: data.printers.length });
   }
 
   if (action === 'approveJob' || action === 'updateStatus') {
@@ -148,7 +158,7 @@ function doPost(e) {
       }
       return j;
     });
-    saveJobs_(jobs);
+    saveJson_(JOBS_KEY, jobs);
     return jsonOut_({ ok: true });
   }
 
@@ -173,9 +183,9 @@ function deleteExpiredDocuments() {
     }
   }
 
-  const jobs = loadJobs_();
+  const jobs = loadJson_(JOBS_KEY);
   const active = jobs.filter(function(j) { return (j.expiresAtMillis || 0) > Date.now(); });
-  if (active.length !== jobs.length) saveJobs_(active);
+  if (active.length !== jobs.length) saveJson_(JOBS_KEY, active);
   return purged;
 }
 
@@ -189,12 +199,12 @@ function setupAutoDeleteTrigger() {
     }
 
     fun generateGitHubPortalHtml(config: ShopConfig, printers: List<ShopPrinter>): String {
-        val scriptUrl = config.appsScriptUrl.ifBlank { "PASTE_YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE" }
+        val scriptUrl = config.appsScriptUrl.ifBlank { "" }
         val escapedShopName = config.shopName.replace("\"", "&quot;")
         val escapedAddress = config.shopAddress.replace("\"", "&quot;")
         val printerListJs = printers.joinToString(",") { p ->
             "\"${p.systemQueueName.replace("\"", "")}\""
-        }.ifBlank { "\"Canon_Xerox_Main\",\"Epson_Color_Printer\"" }
+        }
 
         return """
 <!DOCTYPE html>
@@ -249,7 +259,7 @@ function setupAutoDeleteTrigger() {
 <body>
 <div class="wrap">
   <div class="topbar">
-    <span class="badge">PrintDesk · Zero-Cost GitHub Pages</span>
+    <span class="badge">PrintDesk · Auto-Configured Portal</span>
     <div class="seg-control" role="radiogroup" aria-label="Theme Switcher">
       <button class="seg-btn active" onclick="setTheme('paper', this)">Paper</button>
       <button class="seg-btn" onclick="setTheme('dark', this)">Studio Dark</button>
@@ -258,7 +268,7 @@ function setupAutoDeleteTrigger() {
   </div>
 
   <div class="hero">
-    <h1>$escapedShopName</h1>
+    <h1 id="shopTitle">$escapedShopName</h1>
     <p>$escapedAddress · Private Google Drive Vault · Auto-deletes in ${config.autoDeleteHours}h</p>
   </div>
 
@@ -307,7 +317,7 @@ function setupAutoDeleteTrigger() {
       <input id="ownerSecret" type="password" placeholder="Enter your PrintDesk Bridge Secret" />
       <button onclick="loadOwnerJobs()" class="btn" style="width:auto;margin:0;padding:10px 16px;">Unlock &amp; Load</button>
     </div>
-    <div id="ownerJobsList" style="color:var(--muted);">Enter your owner bridge secret and click Unlock &amp; Load to manage jobs from your PC browser.</div>
+    <div id="ownerJobsList" style="color:var(--muted);">Enter your owner bridge secret and click Unlock &amp; Load. PC printers auto-populate from your PC bridge.</div>
   </div>
 
   <div id="ratesTab" class="card hidden">
@@ -317,19 +327,21 @@ function setupAutoDeleteTrigger() {
     <p>A3 Size Multiplier: <strong>${config.a3Multiplier}x</strong> · Binding: <strong>${config.currencySymbol}${config.bindingFee}</strong> · Lamination: <strong>${config.currencySymbol}${config.laminationFee}</strong></p>
     <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
     <h3 style="margin-top:0;">Privacy &amp; ${config.autoDeleteHours}-Hour Auto-Delete Guarantee</h3>
-    <p style="color:var(--muted);font-size:14px;">Files are uploaded over HTTPS directly into the shop owner's private Google Drive vault (never public). An automated hourly script permanently removes every document after ${config.autoDeleteHours} hours.</p>
+    <p style="color:var(--muted);font-size:14px;">Files are uploaded over HTTPS into the shop owner's private Google Drive vault and automatically deleted after ${config.autoDeleteHours} hours.</p>
   </div>
 </div>
 
 <script>
-const SCRIPT_URL = "$scriptUrl";
-const CURRENCY = "${config.currencySymbol}";
+const URL_PARAMS = new URLSearchParams(window.location.search);
+const SCRIPT_URL = URL_PARAMS.get('api') || "$scriptUrl";
+const CURRENCY = URL_PARAMS.get('curr') || "${config.currencySymbol}";
+if (URL_PARAMS.get('shop')) document.getElementById('shopTitle').textContent = URL_PARAMS.get('shop');
 const RATES = {
   bwSingle: ${config.bwSingleRate}, bwDuplex: ${config.bwDuplexRate},
   colorSingle: ${config.colorSingleRate}, colorDuplex: ${config.colorDuplexRate},
   a3Mult: ${config.a3Multiplier}, binding: ${config.bindingFee}, lamination: ${config.laminationFee}
 };
-const PRINTERS = [$printerListJs];
+let PRINTERS = [$printerListJs];
 
 function setTheme(mode, btn) {
   document.documentElement.setAttribute('data-theme', mode);
@@ -374,12 +386,16 @@ function updatePrice() { document.getElementById('priceDisplay').textContent = C
 updatePrice();
 
 async function submitJob() {
+  if (!SCRIPT_URL || !SCRIPT_URL.startsWith('https://')) {
+    alert('Portal not linked yet: scan the QR generated from PrintDesk after adding your Google Apps Script URL.');
+    return;
+  }
   const fileEl = document.getElementById('fileInput');
   if (!fileEl.files.length) { alert('Please select a document first.'); return; }
   const file = fileEl.files[0];
   if (file.size > 25 * 1024 * 1024) { alert('File exceeds 25 MB limit.'); return; }
   const btn = document.getElementById('submitBtn');
-  btn.disabled = true; btn.textContent = 'Encrypting & Uploading...';
+  btn.disabled = true; btn.textContent = 'Uploading to Shop Counter...';
   const reader = new FileReader();
   reader.onload = async () => {
     try {
@@ -418,14 +434,18 @@ async function submitJob() {
 async function loadOwnerJobs() {
   const secret = document.getElementById('ownerSecret').value.trim();
   const list = document.getElementById('ownerJobsList');
-  list.textContent = 'Loading secured queue...';
+  list.textContent = 'Loading secured queue & auto-discovered PC printers...';
   try {
     const res = await fetch(SCRIPT_URL + '?action=listJobs&secret=' + encodeURIComponent(secret));
     const data = await res.json();
     if (!data.ok) throw new Error(data.error || 'Unauthorized');
-    if (!data.jobs || !data.jobs.length) { list.textContent = 'Queue is clear.'; return; }
+    if (Array.isArray(data.printers) && data.printers.length) {
+      PRINTERS = data.printers.map(p => p.systemQueueName);
+    }
+    if (!data.jobs || !data.jobs.length) { list.textContent = 'Queue is clear. (' + PRINTERS.length + ' PC printers online)'; return; }
+    const availPrinters = PRINTERS.length ? PRINTERS : ['Default_PC_Printer'];
     list.innerHTML = data.jobs.map(j => {
-      const opts = PRINTERS.map(p => '<option value="' + p + '">' + p + '</option>').join('');
+      const opts = availPrinters.map(p => '<option value="' + p + '">' + p + '</option>').join('');
       return '<div class="job-row">' +
         '<div><strong>' + j.ticketCode + ' · ' + j.fileName + '</strong> <span class="badge">' + j.status + '</span></div>' +
         '<div style="font-size:13px;color:var(--muted);margin:4px 0;">' + j.customerName + ' · ' + j.colorMode + ' · ' + j.paperSize + ' · ' + j.sideMode + ' · ' + j.copies + 'x · ' + CURRENCY + j.estimatedPrice + '</div>' +
@@ -458,50 +478,111 @@ async function approveJob(jobId, driveFileId) {
     fun generatePcBridgeScript(config: ShopConfig, printers: List<ShopPrinter>): String {
         val scriptUrl = config.appsScriptUrl.ifBlank { "PASTE_YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE" }
         val secret = config.bridgeSecret.ifBlank { "CHANGE_ME_OWNER_SECRET" }
-        val configuredList = printers.joinToString("\n") { "#   - ${it.name} -> OS Queue: ${it.systemQueueName}" }
-            .ifBlank { "#   - Add your printers in PrintDesk Android app (Printers tab)" }
-
         return """
 #!/usr/bin/env python3
 \"\"\"
-PrintDesk Secured PC Printer Bridge (Windows & macOS/Linux)
-Watches for APPROVED jobs, authenticates with OWNER_SECRET, downloads documents
-from private Google Drive, prints to the exact selected OS printer, updates
-status to COMPLETED, and deletes temporary local files immediately.
-
-Configured Printers:
-$configuredList
-
-INSTALL:
-  pip install requests
-  (Windows only): pip install pywin32
-RUN:
-  python printdesk_pc_bridge.py
+PrintDesk Auto-Config PC Printer Bridge (Windows & macOS/Linux)
+1. Automatically discovers EVERY installed printer & xerox machine on this PC
+2. Auto-registers them to your PrintDesk Android app & Owner Web Dashboard
+3. Polls for APPROVED print jobs, downloads from private Google Drive, prints
+   directly to the selected printer, marks COMPLETED, and deletes temp files.
 \"\"\"
 
 import base64
+import json
 import os
 import platform
+import socket
 import subprocess
 import tempfile
 import time
 import requests
 
-APPS_SCRIPT_URL = "$scriptUrl"
-OWNER_SECRET = "$secret"
+CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "printdesk_config.json")
+DEFAULT_URL = "$scriptUrl"
+DEFAULT_SECRET = "$secret"
 POLL_SECONDS = 5
 
 
-def list_installed_printers():
+def load_config():
+    if os.path.exists(CONFIG_FILE):
+        try:
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+                if cfg.get("apps_script_url"):
+                    return cfg["apps_script_url"], cfg.get("owner_secret", DEFAULT_SECRET)
+        except Exception:
+            pass
+    return DEFAULT_URL, DEFAULT_SECRET
+
+
+def discover_installed_printers():
+    host = socket.gethostname()
+    printers = []
     if platform.system() == "Windows":
         try:
             import win32print
-            return [p[2] for p in win32print.EnumPrinters(win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS)]
+            default_name = ""
+            try:
+                default_name = win32print.GetDefaultPrinter()
+            except Exception:
+                pass
+            flags = win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
+            for item in win32print.EnumPrinters(flags):
+                q = item[2]
+                if any(skip in q.lower() for skip in ["onenote", "fax", "xps", "print to pdf"]):
+                    continue
+                is_color = any(k in q.lower() for k in ["color", "colour", "ecotank", "inkjet", "l805", "l32", "pixma", "deskjet"])
+                printers.append({
+                    "name": q,
+                    "systemQueueName": q,
+                    "printerType": "COLOR_LASER" if is_color else "XEROX_COPIER",
+                    "supportsColor": is_color,
+                    "supportsDuplex": True,
+                    "supportedSizes": ["A4", "A3"] if "a3" in q.lower() or "ir" in q.lower() else ["A4"],
+                    "online": True,
+                    "defaultPrinter": q == default_name,
+                    "hostComputer": host,
+                })
         except Exception as e:
-            print("Install pywin32 for Windows printer discovery:", e)
-            return []
-    out = subprocess.check_output(["lpstat", "-a"], text=True, stderr=subprocess.DEVNULL)
-    return [line.split()[0] for line in out.splitlines() if line.strip()]
+            print("Windows printer scan note (install pywin32):", e)
+    else:
+        try:
+            out = subprocess.check_output(["lpstat", "-a"], text=True, stderr=subprocess.DEVNULL)
+            for idx, line in enumerate(out.splitlines()):
+                if not line.strip():
+                    continue
+                q = line.split()[0]
+                is_color = any(k in q.lower() for k in ["color", "colour", "ecotank", "inkjet", "pixma"])
+                printers.append({
+                    "name": q.replace("_", " "),
+                    "systemQueueName": q,
+                    "printerType": "COLOR_LASER" if is_color else "XEROX_COPIER",
+                    "supportsColor": is_color,
+                    "supportsDuplex": True,
+                    "supportedSizes": ["A4"],
+                    "online": True,
+                    "defaultPrinter": idx == 0,
+                    "hostComputer": host,
+                })
+        except Exception as e:
+            print("CUPS printer scan note:", e)
+    return printers
+
+
+def push_printers(url, secret, printers):
+    if not printers:
+        return
+    try:
+        r = requests.post(
+            url,
+            json={"action": "syncPrinters", "secret": secret, "printers": printers},
+            timeout=20,
+        ).json()
+        if r.get("ok"):
+            print(f"[AUTO-CONFIG] Synced {len(printers)} installed PC printer(s) to PrintDesk cloud!")
+    except Exception as exc:
+        print("Printer auto-sync warning:", exc)
 
 
 def send_to_printer(file_path, printer_name, copies=1, side_mode="SINGLE"):
@@ -519,20 +600,29 @@ def send_to_printer(file_path, printer_name, copies=1, side_mode="SINGLE"):
         subprocess.run(cmd, check=True)
 
 
-def update_job_status(job_id, drive_file_id, status):
+def update_job_status(url, secret, job_id, drive_file_id, status):
     requests.post(
-        APPS_SCRIPT_URL,
-        json={"action": "updateStatus", "secret": OWNER_SECRET, "jobId": job_id, "driveFileId": drive_file_id, "status": status},
+        url,
+        json={"action": "updateStatus", "secret": secret, "jobId": job_id, "driveFileId": drive_file_id, "status": status},
         timeout=20,
     )
 
 
 def poll_loop():
-    print("PrintDesk Secured PC Bridge Active.")
-    print("Installed OS Printers:", list_installed_printers())
+    url, secret = load_config()
+    print("=== PrintDesk Auto-Config PC Bridge ===")
+    printers = discover_installed_printers()
+    print("Auto-detected OS Printers:", [p["systemQueueName"] for p in printers])
+    push_printers(url, secret, printers)
+
+    tick = 0
     while True:
         try:
-            res = requests.get(APPS_SCRIPT_URL, params={"action": "listJobs", "secret": OWNER_SECRET}, timeout=20).json()
+            if tick > 0 and tick % 60 == 0:
+                push_printers(url, secret, discover_installed_printers())
+            tick += 1
+
+            res = requests.get(url, params={"action": "listJobs", "secret": secret}, timeout=20).json()
             if not res.get("ok"):
                 print("Auth error:", res.get("error"))
                 time.sleep(POLL_SECONDS)
@@ -541,15 +631,15 @@ def poll_loop():
                 if job.get("status") == "APPROVED" and job.get("driveFileId") and job.get("assignedPrinterName"):
                     job_id, drive_id, printer = job["jobId"], job["driveFileId"], job["assignedPrinterName"]
                     print(f"[APPROVED] {job.get('ticketCode')} -> {printer}")
-                    update_job_status(job_id, drive_id, "PRINTING")
-                    dl = requests.get(APPS_SCRIPT_URL, params={"action": "download", "fileId": drive_id, "secret": OWNER_SECRET}, timeout=40).json()
+                    update_job_status(url, secret, job_id, drive_id, "PRINTING")
+                    dl = requests.get(url, params={"action": "download", "fileId": drive_id, "secret": secret}, timeout=40).json()
                     ext = os.path.splitext(dl.get("fileName", "doc.pdf"))[1] or ".pdf"
                     with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tmp:
                         tmp.write(base64.b64decode(dl["base64"]))
                         tmp_path = tmp.name
                     try:
                         send_to_printer(tmp_path, printer, job.get("copies", 1), job.get("sideMode", "SINGLE"))
-                        update_job_status(job_id, drive_id, "COMPLETED")
+                        update_job_status(url, secret, job_id, drive_id, "COMPLETED")
                         print(f"[COMPLETED] {job.get('ticketCode')}")
                     finally:
                         if os.path.exists(tmp_path):
@@ -564,15 +654,62 @@ if __name__ == "__main__":
 """.trimIndent()
     }
 
+    fun generateWindowsAutoconfigBat(config: ShopConfig): String {
+        val scriptUrl = config.appsScriptUrl.ifBlank { "PASTE_YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE" }
+        val secret = config.bridgeSecret.ifBlank { "CHANGE_ME_OWNER_SECRET" }
+        val qq = "\"\""
+        return """
+@echo off
+title PrintDesk Windows Auto-Config Installer
+echo ====================================================
+echo   PrintDesk 1-Click Windows Auto-Config ^& Startup
+echo ====================================================
+echo.
+
+where python >nul 2>nul
+if %errorlevel% neq 0 (
+  echo [!] Python 3 not found. Opening python.org download page...
+  start https://www.python.org/downloads/windows/
+  echo Install Python 3 (check "Add Python to PATH"), then double-click this file again.
+  pause
+  exit /b 1
+)
+
+set "DIR=%USERPROFILE%\PrintDeskBridge"
+if not exist "%DIR%" mkdir "%DIR%"
+
+echo [1/4] Installing required print bridge libraries (requests, pywin32)...
+python -m pip install --quiet --upgrade requests pywin32
+
+echo [2/4] Writing pre-configured PrintDesk settings...
+(
+echo {
+echo   "apps_script_url": "$scriptUrl",
+echo   "owner_secret": "$secret"
+echo }
+) > "%DIR%\printdesk_config.json"
+
+if exist "%~dp0printdesk_pc_bridge.py" (
+  copy /Y "%~dp0printdesk_pc_bridge.py" "%DIR%\printdesk_pc_bridge.py" >nul
+)
+
+echo [3/4] Registering automatic startup on Windows boot...
+set "STARTUP=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\PrintDesk_AutoStart.vbs"
+(
+echo Set WshShell = CreateObject("WScript.Shell"^)
+echo WshShell.Run "pythonw $qq%DIR%\printdesk_pc_bridge.py$qq", 0, False
+) > "%STARTUP%"
+
+echo [4/4] Starting PrintDesk PC Bridge (Auto-discovering all installed printers)...
+python "%DIR%\printdesk_pc_bridge.py"
+pause
+""".trimIndent()
+    }
+
     fun generateGitHubWorkflowYaml(config: ShopConfig): String {
         val repoHint = config.githubRepo.ifBlank { "YOUR_USERNAME/printdesk" }
         return """
-# Save as .github/workflows/printdesk-ci-release.yml in GitHub repo: $repoHint
-# 100% Free GitHub Actions CI/CD:
-#  1) Security Hygiene & Secret Scan on every push/PR
-#  2) Automatic GitHub Pages deployment for docs/index.html (Segmented Theme Portal)
-#  3) Automatic Android APK build & GitHub Release publish on v* tags (for In-App Updater!)
-
+# Already bundled at .github/workflows/printdesk-ci-release.yml (Repo: $repoHint)
 name: PrintDesk CI, Security, Pages & APK Release
 
 on:
@@ -609,7 +746,7 @@ jobs:
 
   deploy-pages:
     name: Deploy Segmented-Theme QR Portal to GitHub Pages
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     needs: security-audit
     runs-on: ubuntu-latest
     environment:
@@ -625,7 +762,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
   release-apk:
-    name: Build & Publish Android APK to GitHub Releases
+    name: Build & Publish Signed Android APK to GitHub Releases
     if: startsWith(github.ref, 'refs/tags/v')
     needs: security-audit
     runs-on: ubuntu-latest
@@ -637,9 +774,25 @@ jobs:
           java-version: '17'
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: Build Android APK
+      - name: Decode Release Keystore & Google Services JSON from GitHub Secrets
+        env:
+          KEYSTORE_BASE64: ${'$'}{{ secrets.KEYSTORE_BASE64 }}
+          GOOGLE_SERVICES_JSON_BASE64: ${'$'}{{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          printf '%s' "${'$'}KEYSTORE_BASE64" | base64 --decode > "${'$'}{{ github.workspace }}/my-upload-key.jks"
+          if [ -n "${'$'}GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "${'$'}GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > "${'$'}{{ github.workspace }}/app/google-services.json"
+          fi
+      - name: Build Signed Android Release APK
+        env:
+          KEYSTORE_PATH: ${'$'}{{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${'$'}{{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${'$'}{{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease
-      - name: Publish GitHub Release (Picked up by PrintDesk In-App Updater)
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${'$'}{{ github.workspace }}/my-upload-key.jks"
+      - name: Publish GitHub Release for In-App Updater
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true

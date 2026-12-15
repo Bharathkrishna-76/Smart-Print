@@ -25,13 +25,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,26 +75,40 @@ import java.io.File
 import java.util.UUID
 
 private enum class FreeKitArtifact(val tabLabel: String, val fileName: String, val summary: String) {
-    PAGES(
-        "GitHub Pages",
-        "docs/index.html",
-        "Segmented-theme (Paper / Studio Dark / Xerox Hi-Con) Customer QR Upload Portal + Owner PC Web Dashboard."
+    WIN_BAT(
+        "Win 1-Click .bat",
+        "pc-bridge/START_WINDOWS_AUTOCONFIG.bat",
+        "Double-click on your shop Windows PC: installs dependencies, registers auto-start on boot, auto-discovers all printers & prints approved jobs."
     ),
     APPS_SCRIPT(
         "Drive 24h",
-        "Code.gs",
-        "Zero-cost Google Apps Script storing files in private Google Drive with Owner Secret auth & hourly 24h auto-deletion."
+        "apps-script/Code.gs",
+        "Zero-cost Google Apps Script storing files in private Google Drive with Owner Secret auth, PC printer auto-discovery & hourly 24h auto-deletion."
     ),
     PC_BRIDGE(
         "PC Bridge",
-        "printdesk_pc_bridge.py",
-        "Windows & macOS computer agent that sends approved jobs straight to your selected OS printer & deletes temp files."
+        "pc-bridge/printdesk_pc_bridge.py",
+        "Windows/macOS/Linux computer agent that auto-discovers installed printers, sends approved jobs straight to the chosen printer & deletes temp files."
+    ),
+    PAGES(
+        "GitHub Pages",
+        "docs/index.html",
+        "Segmented-theme (Paper / Studio Dark / Xerox Hi-Con) Customer QR Upload Portal + Owner PC Web Dashboard with zero-edit QR URL auto-config."
     ),
     WORKFLOW(
         "CI & Security",
         ".github/workflows/printdesk-ci-release.yml",
         "GitHub Actions workflow: Gitleaks secret scan, auto GitHub Pages deploy, and auto APK GitHub Releases for in-app updates."
     )
+}
+
+private fun derivePagesUrl(repo: String): String {
+    val parts = repo.trim().split("/")
+    return if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+        "https://${parts[0].trim().lowercase()}.github.io/${parts[1].trim()}/"
+    } else {
+        ""
+    }
 }
 
 @Composable
@@ -101,6 +119,7 @@ fun FreeSetupAndUpdateScreen(
     isBusy: Boolean,
     ownerEmail: String,
     onSaveConfig: (ShopConfig) -> Unit,
+    onSyncNow: () -> Unit,
     onCheckUpdates: (String) -> Unit,
     onDownloadUpdate: (GitHubReleaseInfo) -> Unit,
     onInstallApk: (File) -> Unit,
@@ -114,7 +133,7 @@ fun FreeSetupAndUpdateScreen(
     var appsScriptUrl by remember(config.appsScriptUrl) { mutableStateOf(config.appsScriptUrl) }
     var bridgeSecret by remember(config.bridgeSecret) { mutableStateOf(config.bridgeSecret) }
     var retentionHours by remember(config.autoDeleteHours) { mutableStateOf(config.autoDeleteHours.toString()) }
-    var selectedArtifact by remember { mutableStateOf(FreeKitArtifact.PAGES) }
+    var selectedArtifact by remember { mutableStateOf(FreeKitArtifact.WIN_BAT) }
 
     val draftConfig = remember(config, githubRepo, githubPortalUrl, appsScriptUrl, bridgeSecret, retentionHours) {
         config.copy(
@@ -128,6 +147,7 @@ fun FreeSetupAndUpdateScreen(
 
     val generatedCode = remember(selectedArtifact, draftConfig, printers) {
         when (selectedArtifact) {
+            FreeKitArtifact.WIN_BAT -> FreeKitGenerator.generateWindowsAutoconfigBat(draftConfig)
             FreeKitArtifact.PAGES -> FreeKitGenerator.generateGitHubPortalHtml(draftConfig, printers)
             FreeKitArtifact.APPS_SCRIPT -> FreeKitGenerator.generateAppsScriptCode(draftConfig)
             FreeKitArtifact.PC_BRIDGE -> FreeKitGenerator.generatePcBridgeScript(draftConfig, printers)
@@ -140,6 +160,81 @@ fun FreeSetupAndUpdateScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 0. Auto-Config Readiness & 1-Tap PC Printer + QR Sync
+        item {
+            val hasSecret = bridgeSecret.isNotBlank()
+            val hasAppsScript = appsScriptUrl.trim().startsWith("https://")
+            val hasPages = githubPortalUrl.trim().startsWith("https://") || derivePagesUrl(githubRepo).isNotBlank()
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            Icons.Filled.AutoFixHigh,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-Config Readiness", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Everything possible is pre-configured automatically — zero HTML editing and zero manual printer typing.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    AutoConfigStatusRow(
+                        done = hasSecret,
+                        label = "Owner Security Secret Key (auto-generated on sign-in)"
+                    )
+                    AutoConfigStatusRow(
+                        done = true,
+                        label = "GitHub Pages Portal, CI/Security Workflow & 1-Click PC Installers bundled in repo"
+                    )
+                    AutoConfigStatusRow(
+                        done = hasPages,
+                        label = "GitHub Pages URL (auto-filled from owner/repo & embedded in QR)"
+                    )
+                    AutoConfigStatusRow(
+                        done = hasAppsScript,
+                        label = "Google Drive 24h Apps Script Web App URL connected"
+                    )
+                    AutoConfigStatusRow(
+                        done = printers.isNotEmpty(),
+                        label = if (printers.isEmpty()) {
+                            "PC Printers: run 1-click PC installer then tap Auto-Sync below"
+                        } else {
+                            "${printers.size} PC printer(s) registered & ready for dispatch"
+                        }
+                    )
+
+                    Button(
+                        onClick = onSyncNow,
+                        enabled = !isBusy && hasAppsScript,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("autoconfig_sync_now_button")
+                    ) {
+                        Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Auto-Sync PC Printers & QR Jobs Now")
+                    }
+                }
+            }
+        }
+
         // 1. Self-Hosted GitHub Releases In-App Updater
         item {
             Card(
@@ -173,7 +268,14 @@ fun FreeSetupAndUpdateScreen(
 
                     OutlinedTextField(
                         value = githubRepo,
-                        onValueChange = { githubRepo = it },
+                        onValueChange = { updatedRepo ->
+                            val previousDerived = derivePagesUrl(githubRepo)
+                            githubRepo = updatedRepo
+                            val newDerived = derivePagesUrl(updatedRepo)
+                            if (newDerived.isNotBlank() && (githubPortalUrl.isBlank() || githubPortalUrl == previousDerived)) {
+                                githubPortalUrl = newDerived
+                            }
+                        },
                         label = { Text("GitHub Repo (owner/repo)") },
                         placeholder = { Text("e.g. myxeroxshop/printdesk") },
                         singleLine = true,
@@ -527,3 +629,28 @@ fun FreeSetupAndUpdateScreen(
         }
     }
 }
+
+@Composable
+private fun AutoConfigStatusRow(
+    done: Boolean,
+    label: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(
+            imageVector = if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+            contentDescription = if (done) "Ready" else "Pending",
+            tint = if (done) OnEmeraldContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
