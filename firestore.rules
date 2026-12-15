@@ -1,0 +1,245 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVE HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidShopConfig(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 80 &&
+             data.shopAddress is string && data.shopAddress.size() <= 160 &&
+             data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 5 &&
+             data.bwSingleRate is number && data.bwSingleRate >= 0 && data.bwSingleRate <= 10000 &&
+             data.bwDuplexRate is number && data.bwDuplexRate >= 0 && data.bwDuplexRate <= 10000 &&
+             data.colorSingleRate is number && data.colorSingleRate >= 0 && data.colorSingleRate <= 10000 &&
+             data.colorDuplexRate is number && data.colorDuplexRate >= 0 && data.colorDuplexRate <= 10000 &&
+             data.a3Multiplier is number && data.a3Multiplier >= 1 && data.a3Multiplier <= 10 &&
+             data.bindingFee is number && data.bindingFee >= 0 && data.bindingFee <= 10000 &&
+             data.laminationFee is number && data.laminationFee >= 0 && data.laminationFee <= 10000 &&
+             data.githubPortalUrl is string && data.githubPortalUrl.size() <= 500 &&
+             data.appsScriptUrl is string && data.appsScriptUrl.size() <= 500 &&
+             data.githubRepo is string && data.githubRepo.size() <= 120 &&
+             data.bridgeSecret is string && data.bridgeSecret.size() <= 64 &&
+             data.autoDeleteHours is int && data.autoDeleteHours >= 1 && data.autoDeleteHours <= 168 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidShopPrinter(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.systemQueueName is string && data.systemQueueName.size() >= 1 && data.systemQueueName.size() <= 120 &&
+             data.printerType is string && data.printerType in ['XEROX_COPIER', 'COLOR_LASER', 'MONO_LASER', 'INKJET', 'THERMAL'] &&
+             data.supportsColor is bool &&
+             data.supportsDuplex is bool &&
+             data.supportedSizes is list && data.supportedSizes.size() >= 1 && data.supportedSizes.size() <= 10 &&
+             data.supportedSizes[0] is string && data.supportedSizes[0].size() <= 20 &&
+             data.online is bool &&
+             data.defaultPrinter is bool &&
+             data.hostComputer is string && data.hostComputer.size() <= 80 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPrintJob(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.ticketCode is string && data.ticketCode.size() >= 3 && data.ticketCode.size() <= 20 &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+             data.customerPhone is string && data.customerPhone.size() <= 30 &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+             data.fileMimeType is string && data.fileMimeType.size() >= 1 && data.fileMimeType.size() <= 100 &&
+             data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 200000000 &&
+             data.fileSource is string && data.fileSource in ['QR_DRIVE', 'LOCAL_KIOSK', 'WEB_PORTAL'] &&
+             data.fileUrl is string && data.fileUrl.size() <= 1000 &&
+             data.driveFileId is string && data.driveFileId.size() <= 200 &&
+             data.pageCount is int && data.pageCount >= 1 && data.pageCount <= 5000 &&
+             data.copies is int && data.copies >= 1 && data.copies <= 500 &&
+             data.colorMode is string && data.colorMode in ['BW', 'COLOR'] &&
+             data.paperSize is string && data.paperSize in ['A4', 'A3', 'LETTER', 'LEGAL'] &&
+             data.sideMode is string && data.sideMode in ['SINGLE', 'DOUBLE'] &&
+             data.orientation is string && data.orientation in ['PORTRAIT', 'LANDSCAPE'] &&
+             data.pageRange is string && data.pageRange.size() <= 60 &&
+             data.bindingNeeded is bool &&
+             data.laminationNeeded is bool &&
+             data.notes is string && data.notes.size() <= 500 &&
+             data.estimatedPrice is number && data.estimatedPrice >= 0 && data.estimatedPrice <= 1000000 &&
+             data.status is string && data.status in ['PENDING', 'APPROVED', 'PRINTING', 'COMPLETED', 'REJECTED', 'EXPIRED'] &&
+             data.assignedPrinterId is string && data.assignedPrinterId.size() <= 128 &&
+             data.assignedPrinterName is string && data.assignedPrinterName.size() <= 120 &&
+             data.expiresAtMillis is int && data.expiresAtMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. Shop Configuration (/users/{userId}/config/{configId})
+    match /users/{userId}/config/{configId} {
+      allow get: if isOwner(userId) && isValidId(configId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(configId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'shopName', 'shopAddress', 'currencySymbol',
+                         'bwSingleRate', 'bwDuplexRate', 'colorSingleRate', 'colorDuplexRate',
+                         'a3Multiplier', 'bindingFee', 'laminationFee',
+                         'githubPortalUrl', 'appsScriptUrl', 'githubRepo', 'bridgeSecret', 'autoDeleteHours',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'shopName', 'shopAddress', 'currencySymbol',
+                         'bwSingleRate', 'bwDuplexRate', 'colorSingleRate', 'colorDuplexRate',
+                         'a3Multiplier', 'bindingFee', 'laminationFee',
+                         'githubPortalUrl', 'appsScriptUrl', 'githubRepo', 'bridgeSecret', 'autoDeleteHours',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidShopConfig(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(configId) &&
+                       isValidShopConfig(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'shopName', 'shopAddress', 'currencySymbol',
+                         'bwSingleRate', 'bwDuplexRate', 'colorSingleRate', 'colorDuplexRate',
+                         'a3Multiplier', 'bindingFee', 'laminationFee',
+                         'githubPortalUrl', 'appsScriptUrl', 'githubRepo', 'bridgeSecret', 'autoDeleteHours',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(configId);
+    }
+
+    // 2. Shop Printers (/users/{userId}/printers/{printerId})
+    match /users/{userId}/printers/{printerId} {
+      allow get: if isOwner(userId) && isValidId(printerId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(printerId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'systemQueueName', 'printerType',
+                         'supportsColor', 'supportsDuplex', 'supportedSizes',
+                         'online', 'defaultPrinter', 'hostComputer',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'systemQueueName', 'printerType',
+                         'supportsColor', 'supportsDuplex', 'supportedSizes',
+                         'online', 'defaultPrinter', 'hostComputer',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidShopPrinter(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(printerId) &&
+                       isValidShopPrinter(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Toggle Online
+                         incoming().diff(existing()).affectedKeys().hasOnly(['online', 'updatedAt']) ||
+                         // Action: Set Default Printer
+                         incoming().diff(existing()).affectedKeys().hasOnly(['defaultPrinter', 'updatedAt']) ||
+                         // Action: Update Printer Profile
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'systemQueueName', 'printerType',
+                           'supportsColor', 'supportsDuplex', 'supportedSizes',
+                           'online', 'defaultPrinter', 'hostComputer', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(printerId);
+    }
+
+    // 3. Print Jobs (/users/{userId}/print_jobs/{jobId})
+    match /users/{userId}/print_jobs/{jobId} {
+      allow get: if isOwner(userId) && isValidId(jobId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(jobId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'ticketCode', 'customerName', 'customerPhone',
+                         'fileName', 'fileMimeType', 'fileSizeBytes', 'fileSource',
+                         'fileUrl', 'driveFileId', 'pageCount', 'copies',
+                         'colorMode', 'paperSize', 'sideMode', 'orientation',
+                         'pageRange', 'bindingNeeded', 'laminationNeeded', 'notes',
+                         'estimatedPrice', 'status', 'assignedPrinterId', 'assignedPrinterName',
+                         'expiresAtMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'ticketCode', 'customerName', 'customerPhone',
+                         'fileName', 'fileMimeType', 'fileSizeBytes', 'fileSource',
+                         'fileUrl', 'driveFileId', 'pageCount', 'copies',
+                         'colorMode', 'paperSize', 'sideMode', 'orientation',
+                         'pageRange', 'bindingNeeded', 'laminationNeeded', 'notes',
+                         'estimatedPrice', 'status', 'assignedPrinterId', 'assignedPrinterName',
+                         'expiresAtMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPrintJob(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(jobId) &&
+                       isValidPrintJob(incoming(), userId) &&
+                       !(existing().status in ['COMPLETED', 'EXPIRED']) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().ticketCode == existing().ticketCode &&
+                       (
+                         // Action: Approve & Assign to Computer Printer
+                         (
+                           incoming().status == 'APPROVED' &&
+                           incoming().assignedPrinterId.size() >= 1 &&
+                           incoming().assignedPrinterName.size() >= 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'assignedPrinterId', 'assignedPrinterName', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action: Update Job Status (Printing, Completed, Rejected, Expired)
+                         (
+                           incoming().status in ['PRINTING', 'COMPLETED', 'REJECTED', 'EXPIRED'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                         ) ||
+                         // Action: Update Owner Notes
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(jobId);
+    }
+  }
+}

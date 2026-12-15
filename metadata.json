@@ -1,0 +1,6 @@
+{
+  "name": "PrintDesk",
+  "description": "Smart print and xerox shop manager with QR upload portal, live pricing calculator, multi-printer routing, free GitHub and Google Drive PC bridge kit, and 24-hour auto-cleanup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

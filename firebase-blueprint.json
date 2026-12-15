@@ -1,0 +1,171 @@
+{
+  "entities": {
+    "ShopConfig": {
+      "title": "ShopConfig",
+      "description": "Shop profile, pricing rate card, free GitHub/Google Drive bridge URLs, and 24-hour retention configuration.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "shopName": { "type": "string", "description": "Display name of the print/xerox shop." },
+        "shopAddress": { "type": "string", "description": "Shop address or counter tagline." },
+        "currencySymbol": { "type": "string", "description": "Currency symbol such as ₹ or $." },
+        "bwSingleRate": { "type": "number", "description": "Price per page for B&W single-side print." },
+        "bwDuplexRate": { "type": "number", "description": "Price per page for B&W double-side print." },
+        "colorSingleRate": { "type": "number", "description": "Price per page for Color single-side print." },
+        "colorDuplexRate": { "type": "number", "description": "Price per page for Color double-side print." },
+        "a3Multiplier": { "type": "number", "description": "Multiplier applied for A3 paper size." },
+        "bindingFee": { "type": "number", "description": "Flat fee per copy for spiral binding." },
+        "laminationFee": { "type": "number", "description": "Flat fee per copy for lamination." },
+        "githubPortalUrl": { "type": "string", "description": "Free GitHub Pages customer QR upload portal URL." },
+        "appsScriptUrl": { "type": "string", "description": "Free Google Apps Script Web App URL for Drive upload and 24h auto-delete." },
+        "githubRepo": { "type": "string", "description": "GitHub repository (owner/repo) used for in-app APK updates via GitHub Releases." },
+        "bridgeSecret": { "type": "string", "description": "Owner shared secret token securing Apps Script and PC bridge admin actions." },
+        "autoDeleteHours": { "type": "integer", "description": "Hours before documents expire and auto-delete (default 24)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "shopName",
+        "shopAddress",
+        "currencySymbol",
+        "bwSingleRate",
+        "bwDuplexRate",
+        "colorSingleRate",
+        "colorDuplexRate",
+        "a3Multiplier",
+        "bindingFee",
+        "laminationFee",
+        "githubPortalUrl",
+        "appsScriptUrl",
+        "githubRepo",
+        "bridgeSecret",
+        "autoDeleteHours",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShopPrinter": {
+      "title": "ShopPrinter",
+      "description": "Printer or xerox machine connected to the shop computer.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Friendly display name for the printer." },
+        "systemQueueName": { "type": "string", "description": "Exact OS printer queue name installed on the computer." },
+        "printerType": {
+          "type": "string",
+          "enum": ["XEROX_COPIER", "COLOR_LASER", "MONO_LASER", "INKJET", "THERMAL"],
+          "description": "Hardware category of the printer."
+        },
+        "supportsColor": { "type": "boolean", "description": "Whether the printer supports color output." },
+        "supportsDuplex": { "type": "boolean", "description": "Whether the printer supports automatic both-side printing." },
+        "supportedSizes": { "type": "array", "description": "Paper sizes supported by this printer (e.g., A4, A3)." },
+        "online": { "type": "boolean", "description": "Whether the printer is currently online and ready." },
+        "defaultPrinter": { "type": "boolean", "description": "Whether this is the default routing printer." },
+        "hostComputer": { "type": "string", "description": "Name of the shop PC hosting this printer." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "name",
+        "systemQueueName",
+        "printerType",
+        "supportsColor",
+        "supportsDuplex",
+        "supportedSizes",
+        "online",
+        "defaultPrinter",
+        "hostComputer",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrintJob": {
+      "title": "PrintJob",
+      "description": "Incoming customer or walk-in print request with specs, pricing, assigned printer, and 24-hour expiry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "ticketCode": { "type": "string", "description": "Short customer pickup ticket code (e.g., PD-4082)." },
+        "customerName": { "type": "string", "description": "Customer display name." },
+        "customerPhone": { "type": "string", "description": "Optional customer phone/contact." },
+        "fileName": { "type": "string", "description": "Original uploaded document file name." },
+        "fileMimeType": { "type": "string", "description": "Document MIME type (e.g., application/pdf)." },
+        "fileSizeBytes": { "type": "integer", "description": "Document file size in bytes." },
+        "fileSource": {
+          "type": "string",
+          "enum": ["QR_DRIVE", "LOCAL_KIOSK", "WEB_PORTAL"],
+          "description": "Origin of the print job."
+        },
+        "fileUrl": { "type": "string", "description": "Google Drive share link or local content URI." },
+        "driveFileId": { "type": "string", "description": "Google Drive file ID for PC download and 24h auto-deletion." },
+        "pageCount": { "type": "integer", "description": "Total pages in the document." },
+        "copies": { "type": "integer", "description": "Number of copies requested." },
+        "colorMode": { "type": "string", "enum": ["BW", "COLOR"], "description": "Black & White or Color printing." },
+        "paperSize": { "type": "string", "enum": ["A4", "A3", "LETTER", "LEGAL"], "description": "Target paper size." },
+        "sideMode": { "type": "string", "enum": ["SINGLE", "DOUBLE"], "description": "Single-sided or Both-sided printing." },
+        "orientation": { "type": "string", "enum": ["PORTRAIT", "LANDSCAPE"], "description": "Page orientation." },
+        "pageRange": { "type": "string", "description": "Page range specification (e.g., All or 1-5)." },
+        "bindingNeeded": { "type": "boolean", "description": "Whether spiral binding is requested." },
+        "laminationNeeded": { "type": "boolean", "description": "Whether lamination is requested." },
+        "notes": { "type": "string", "description": "Special finishing instructions from customer or owner." },
+        "estimatedPrice": { "type": "number", "description": "Calculated estimated price in shop currency." },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "PRINTING", "COMPLETED", "REJECTED", "EXPIRED"],
+          "description": "Current workflow state of the print job."
+        },
+        "assignedPrinterId": { "type": "string", "description": "Document ID of the selected ShopPrinter." },
+        "assignedPrinterName": { "type": "string", "description": "OS/display name of the selected computer printer." },
+        "expiresAtMillis": { "type": "integer", "description": "Epoch milliseconds after which the document expires (24h auto-delete)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "ticketCode",
+        "customerName",
+        "customerPhone",
+        "fileName",
+        "fileMimeType",
+        "fileSizeBytes",
+        "fileSource",
+        "fileUrl",
+        "driveFileId",
+        "pageCount",
+        "copies",
+        "colorMode",
+        "paperSize",
+        "sideMode",
+        "orientation",
+        "pageRange",
+        "bindingNeeded",
+        "laminationNeeded",
+        "notes",
+        "estimatedPrice",
+        "status",
+        "assignedPrinterId",
+        "assignedPrinterName",
+        "expiresAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/config/{configId}": {
+      "schema": { "$ref": "#/entities/ShopConfig" },
+      "description": "Per-owner shop profile, live pricing rate card, and free GitHub/Google Drive integration URLs."
+    },
+    "/users/{userId}/printers/{printerId}": {
+      "schema": { "$ref": "#/entities/ShopPrinter" },
+      "description": "Printers and xerox machines connected to the shop owner's computer."
+    },
+    "/users/{userId}/print_jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/PrintJob" },
+      "description": "Incoming customer QR and counter print jobs with printer assignments and 24-hour auto-expiry."
+    }
+  }
+}

@@ -1,0 +1,71 @@
+name: PrintDesk CI, Security, Pages & APK Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: printdesk-pages
+  cancel-in-progress: false
+
+jobs:
+  security-audit:
+    name: Security & Secret Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan for accidental hardcoded secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify Firestore security rules exist
+        run: test -f firestore.rules
+
+  deploy-pages:
+    name: Deploy Segmented-Theme QR Portal to GitHub Pages
+    if: github.ref == 'refs/heads/main'
+    needs: security-audit
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  release-apk:
+    name: Build & Publish Android APK to GitHub Releases
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: security-audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Build Android Release APK
+        run: ./gradlew assembleRelease
+      - name: Publish GitHub Release for In-App Updater
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: app/build/outputs/apk/release/*.apk
